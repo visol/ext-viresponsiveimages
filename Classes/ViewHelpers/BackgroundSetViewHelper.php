@@ -26,7 +26,7 @@ use TYPO3Fluid\Fluid\Core\ViewHelper\Exception;
  * format use:
  *
  * <code>
- * <div class="lazyload" data-bgset="{viresp:bgSet(image: file, ratio: '3:2', maxWidth: 1920)}" data-sizes="auto"></div>
+ * <div class="lazyload" data-bgset="{viresp:backgroundSet(image: file, ratio: '3:2', maxWidth: 1920)}" data-sizes="auto"></div>
  * </code>
  * <output>
  * <div class="lazyload" data-bgset="….avif 480w 320h, ….avif 720w 480h [type: image/avif] | ….jpg 960w 640h" …></div>
@@ -34,7 +34,7 @@ use TYPO3Fluid\Fluid\Core\ViewHelper\Exception;
  *
  * Without a format it renders the same srcset as the SrcSetViewHelper.
  */
-class BgSetViewHelper extends SrcSetViewHelper
+class BackgroundSetViewHelper extends SrcSetViewHelper
 {
     public function initializeArguments(): void
     {

@@ -169,11 +169,11 @@ config.responsiveImage.additionalParameters = -sharpen 1x2 -define heic:speed=8
 The `<picture>` element is inline: add `picture { display: contents; }` if layouts (flex, grid, `> img` selectors)
 expect the `<img>` to be a direct child of its container.
 
-For backgrounds with the lazysizes bgset plugin, use the BgSetViewHelper, which adds the type and the fallback. Set
+For backgrounds with the lazysizes bgset plugin, use the BackgroundSetViewHelper, which adds the type and the fallback. Set
 `data-sizes="auto"`: bgset only uses it by itself when there is a single set.
 
 ```
-<div class="lazyload" data-sizes="auto" data-bgset="{viresp:bgSet(image: file, ratio: '3:2', maxWidth: 1920)}"></div>
+<div class="lazyload" data-sizes="auto" data-bgset="{viresp:backgroundSet(image: file, ratio: '3:2', maxWidth: 1920)}"></div>
 ```
 
 The corresponding image editor setup in ```YourSitePackage/Configuration/TCA/Overrides/pages.php``` would look like this:
