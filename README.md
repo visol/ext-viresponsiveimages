@@ -130,6 +130,52 @@ If the template does not know whether its image comes first, e.g. in a partial u
 />
 ```
 
+#### AVIF with a fallback
+
+To serve a modern format, set it in TypoScript. The ResponsiveImageViewHelper then renders a `<picture>` with a
+`<source>` in that format and a single fallback `<img>` in the format of the original. As every size is processed in
+the format, a short list of sizes is enough:
+
+```
+config.responsiveImage {
+    sizes = 480, 720, 1080, 1600
+    fileExtension = avif
+    fallbackWidth = 960
+}
+```
+
+```
+<picture>
+    <source type="image/avif" data-srcset="….avif 480w 320h, ….avif 720w 480h, ….avif 1080w 720h, ….avif 1600w 1067h">
+    <img class="lazyload" data-sizes="auto" data-src="….jpg" src="data:image/gif;…" alt="…">
+</picture>
+```
+
+`fileExtension` and `fallbackWidth` can also be passed to the ViewHelper, `fileExtension=""` renders a plain `<img>`.
+SVG and GIF images always stay a plain `<img>`. If sizes are skipped as they are larger than `maxWidth`, the ratio,
+the crop area or the original allow, the largest width it allows is added, so that `maxWidth="800"` still gets an
+800px image.
+
+The quality is set for all processed images by TYPO3: `$GLOBALS['TYPO3_CONF_VARS']['GFX']['avif_quality']` and
+`['jpg_quality']`. ImageMagick needs an AVIF encoder (`convert -list format` must show `AVIF rw`, on Debian/Ubuntu the
+package `libheif-plugin-aomenc`); without one, TYPO3 writes JPEG or PNG instead and the `<source>` is left out.
+Encoding AVIF is slow: about a second for 1600px at ImageMagick's default speed, in the request that first renders
+the image. Set a faster speed for the images of the `<source>` (the file is only slightly larger):
+
+```
+config.responsiveImage.additionalParameters = -sharpen 1x2 -define heic:speed=8
+```
+
+The `<picture>` element is inline: add `picture { display: contents; }` if layouts (flex, grid, `> img` selectors)
+expect the `<img>` to be a direct child of its container.
+
+For backgrounds with the lazysizes bgset plugin, use the BgSetViewHelper, which adds the type and the fallback. Set
+`data-sizes="auto"`: bgset only uses it by itself when there is a single set.
+
+```
+<div class="lazyload" data-sizes="auto" data-bgset="{viresp:bgSet(image: file, ratio: '3:2', maxWidth: 1920)}"></div>
+```
+
 The corresponding image editor setup in ```YourSitePackage/Configuration/TCA/Overrides/pages.php``` would look like this:
 
 ```

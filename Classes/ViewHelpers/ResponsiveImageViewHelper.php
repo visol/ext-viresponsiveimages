@@ -18,11 +18,9 @@ namespace Visol\Viresponsiveimages\ViewHelpers;
 use TYPO3\CMS\Extbase\Service\ImageService;
 use TYPO3Fluid\Fluid\Core\ViewHelper\AbstractTagBasedViewHelper;
 use TYPO3Fluid\Fluid\Core\ViewHelper\Exception;
-use TYPO3\CMS\Extbase\Configuration\ConfigurationManager;
-use TYPO3\CMS\Extbase\Configuration\ConfigurationManagerInterface;
 use TYPO3\CMS\Core\Resource\Exception\ResourceDoesNotExistException;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
-use TYPO3\CMS\Fluid\ViewHelpers\ImageViewHelper;
+use TYPO3Fluid\Fluid\Core\ViewHelper\TagBuilder;
 use Visol\Viresponsiveimages\Service\SrcSetService;
 
 class ResponsiveImageViewHelper extends AbstractTagBasedViewHelper
@@ -32,6 +30,8 @@ class ResponsiveImageViewHelper extends AbstractTagBasedViewHelper
      * allow multidigit ratio values like 1024:768 or 4:3
      */
     const RATIO_PATTERN = '/(\d+):(\d+)/';
+
+    private const PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==';
 
     /**
      * @var string
@@ -103,6 +103,8 @@ class ResponsiveImageViewHelper extends AbstractTagBasedViewHelper
         $this->registerArgument('eager', 'bool', 'Load the image right away with high priority instead of lazily via lazysizes, e.g. for the LCP image', false, false);
         $this->registerArgument('eagerIfFirst', 'bool', 'Load the image right away like eager, unless an eager image was already rendered in this request', false, false);
         $this->registerArgument('eagerSizes', 'string', 'Value of the sizes attribute of an eager image, as there is no lazysizes to compute it', false, '100vw');
+        $this->registerArgument('fileExtension', 'string', 'Render a <picture> with a <source> in this format, e.g. avif, and a single fallback <img> in the format of the original. Defaults to config.responsiveImage.fileExtension, an empty value renders a plain <img>');
+        $this->registerArgument('fallbackWidth', 'int', 'Width of the single fallback image of a <picture>. Defaults to config.responsiveImage.fallbackWidth');
     }
 
     /**
@@ -115,55 +117,47 @@ class ResponsiveImageViewHelper extends AbstractTagBasedViewHelper
      */
     public function render()
     {
-        if (is_numeric($this->arguments['ratio'])) {
-            $ratio = $this->arguments['ratio'];
-        } elseif (preg_match(static::RATIO_PATTERN, $this->arguments['ratio'], $matches)) {
-            $ratio = $matches[1] / $matches[2];
-        }
-
-        $maximumWidth = $this->arguments['maxWidth'];
-        $maximumHeight = $this->arguments['maxHeight'];
-        $crop = $this->arguments['crop'];
-        $cropVariant = $this->arguments['cropVariant'];
-
         if (($this->arguments['src'] === '' && is_null($this->arguments['image'])) || ($this->arguments['src'] !== '' && !is_null($this->arguments['image']))) {
             throw new Exception('You must either specify a string src or a File object.', 1382284106);
         }
 
+        $sourceTag = null;
         try {
             $image = $this->imageService->getImage($this->arguments['src'], $this->arguments['image'], $this->arguments['treatIdAsReference']);
-
-            if ($this->arguments['sizes']) {
-                $sizesCsv = $this->arguments['sizes'];
-            } else {
-                $configurationManager = GeneralUtility::makeInstance(ConfigurationManager::class);
-                $extbaseFrameworkConfiguration = $configurationManager->getConfiguration(ConfigurationManagerInterface::CONFIGURATION_TYPE_FULL_TYPOSCRIPT);
-                $sizesCsv = $extbaseFrameworkConfiguration['config.']['responsiveImage.']['sizes'];
+            $picture = $this->srcSetService->getPictureCandidates(
+                $image,
+                $this->srcSetService->parseRatio($this->arguments['ratio']),
+                $this->arguments['maxWidth'],
+                $this->arguments['maxHeight'],
+                $this->arguments['crop'],
+                $this->arguments['cropVariant'],
+                $this->arguments['sizes'],
+                (bool)$this->arguments['absolute'],
+                $this->arguments['fileExtension'],
+                $this->arguments['fallbackWidth']
+            );
+            $images = $picture['images'];
+            if ($picture['type'] !== null) {
+                $sourceTag = new TagBuilder('source');
+                $sourceTag->addAttribute('type', $picture['type']);
             }
-            $sizes = GeneralUtility::intExplode(',', $sizesCsv, true);
-
-            $srcSetCandidates = $this->srcSetService->getSrcSetCandidates($image, $ratio, $maximumWidth, $maximumHeight, $crop, $cropVariant, $sizes, $this->arguments['absolute']);
-            $srcSetString = $this->srcSetService->renderSrcSetAttribute($srcSetCandidates);
+            // the srcset goes to the <source> of a <picture>, else to the <img>
+            $srcSetTag = $sourceTag ?? $this->tag;
+            $srcSetString = $this->srcSetService->renderSrcSetAttribute($sourceTag ? $picture['sources'] : $images);
 
             $eager = $this->arguments['eager'] || ($this->arguments['eagerIfFirst'] && !self::$eagerImageRendered);
-            if ($eager && $srcSetCandidates !== []) {
+            if ($eager && $images !== []) {
                 self::$eagerImageRendered = true;
 
-                $largestCandidate = $srcSetCandidates[0];
-                foreach ($srcSetCandidates as $candidate) {
-                    if ($candidate['width'] > $largestCandidate['width']) {
-                        $largestCandidate = $candidate;
-                    }
-                }
-
+                // width and height only give the aspect ratio, the largest candidate has the most precise one
+                $largestCandidate = $this->getLargestCandidate($sourceTag ? $picture['sources'] : $images);
                 if (isset($this->arguments['class'])) {
                     $this->tag->addAttribute('class', $this->arguments['class']);
                 }
+                $srcSetTag->addAttributes(['srcset' => $srcSetString, 'sizes' => $this->arguments['eagerSizes']]);
                 $this->tag->addAttributes(
                     [
-                        'src' => $largestCandidate['uri'],
-                        'srcset' => $srcSetString,
-                        'sizes' => $this->arguments['eagerSizes'],
+                        'src' => $this->getLargestCandidate($images)['uri'],
                         'width' => $largestCandidate['width'],
                         'height' => $largestCandidate['height'],
                         'fetchpriority' => 'high',
@@ -174,15 +168,15 @@ class ResponsiveImageViewHelper extends AbstractTagBasedViewHelper
                 if (isset($this->arguments['class'])) {
                     $classNames[] = $this->arguments['class'];
                 }
-
-                $this->tag->addAttributes(
-                    [
-                        'class' => implode(' ', $classNames),
-                        'data-sizes' => 'auto',
-                        'data-srcset' => $srcSetString,
-                        'srcset' => 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=='
-                    ]
-                );
+                $this->tag->addAttributes(['class' => implode(' ', $classNames), 'data-sizes' => 'auto']);
+                // lazysizes copies data-srcset to srcset, data-src to src, and sets the sizes of the <source> too
+                $srcSetTag->addAttribute('data-srcset', $srcSetString);
+                if ($sourceTag) {
+                    // a placeholder srcset on the <img> would win over the src in browsers without the format
+                    $this->tag->addAttributes(['data-src' => $images[0]['uri'] ?? '', 'src' => self::PLACEHOLDER]);
+                } else {
+                    $this->tag->addAttribute('srcset', self::PLACEHOLDER);
+                }
             }
 
             $title = $image->getProperty('title');
@@ -207,6 +201,26 @@ class ResponsiveImageViewHelper extends AbstractTagBasedViewHelper
             // thrown if file storage does not exist
         }
 
+        if ($sourceTag !== null) {
+            return (new TagBuilder('picture', $sourceTag->render() . $this->tag->render()))->render();
+        }
+
         return $this->tag->render();
+    }
+
+    /**
+     * @param array<array{uri: string, width: int, height: int}> $candidates
+     * @return array{uri: string, width: int, height: int}|null
+     */
+    private function getLargestCandidate(array $candidates): ?array
+    {
+        $largestCandidate = null;
+        foreach ($candidates as $candidate) {
+            if ($largestCandidate === null || $candidate['width'] > $largestCandidate['width']) {
+                $largestCandidate = $candidate;
+            }
+        }
+
+        return $largestCandidate;
     }
 }
