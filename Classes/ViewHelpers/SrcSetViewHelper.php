@@ -17,8 +17,6 @@ namespace Visol\Viresponsiveimages\ViewHelpers;
 
 use TYPO3\CMS\Extbase\Service\ImageService;
 use Visol\Viresponsiveimages\Service\SrcSetService;
-use TYPO3\CMS\Extbase\Configuration\ConfigurationManager;
-use TYPO3\CMS\Extbase\Configuration\ConfigurationManagerInterface;
 use TYPO3\CMS\Core\Resource\Exception\ResourceDoesNotExistException;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3Fluid\Fluid\Core\ViewHelper\AbstractViewHelper;
@@ -71,7 +69,7 @@ use TYPO3Fluid\Fluid\Core\ViewHelper\Exception;
 class SrcSetViewHelper extends AbstractViewHelper
 {
 
-    const RATIO_PATTERN = '/(\d):(\d)/';
+    const RATIO_PATTERN = '/(\d+):(\d+)/';
 
     /**
      * @var ImageService
@@ -137,11 +135,7 @@ class SrcSetViewHelper extends AbstractViewHelper
     public function render()
     {
 
-        if (is_numeric($this->arguments['ratio'])) {
-            $ratio = $this->arguments['ratio'];
-        } elseif (preg_match(static::RATIO_PATTERN, $this->arguments['ratio'], $matches)) {
-            $ratio = $matches[1] / $matches[2];
-        }
+        $ratio = $this->srcSetService->parseRatio($this->arguments['ratio']);
 
         $maximumWidth = $this->arguments['maxWidth'];
         $maximumHeight = $this->arguments['maxHeight'];
@@ -156,14 +150,7 @@ class SrcSetViewHelper extends AbstractViewHelper
         try {
             $image = $this->imageService->getImage($this->arguments['src'], $this->arguments['image'], $this->arguments['treatIdAsReference']);
 
-            if ($this->arguments['sizes']) {
-                $sizesCsv = $this->arguments['sizes'];
-            } else {
-                $configurationManager = GeneralUtility::makeInstance(ConfigurationManager::class);
-                $extbaseFrameworkConfiguration = $configurationManager->getConfiguration(ConfigurationManagerInterface::CONFIGURATION_TYPE_FULL_TYPOSCRIPT);
-                $sizesCsv = $extbaseFrameworkConfiguration['config.']['responsiveImage.']['sizes'];
-            }
-            $sizes = GeneralUtility::intExplode(',', $sizesCsv, true);
+            $sizes = GeneralUtility::intExplode(',', $this->arguments['sizes'] ?: $this->srcSetService->getConfiguration()['sizes'], true);
 
             $srcSetString = $this->srcSetService->getSrcSetAttribute($image, $ratio, $maximumWidth, $maximumHeight, $crop, $cropVariant, $sizes, $this->arguments['absolute']);
         } catch (ResourceDoesNotExistException $e) {

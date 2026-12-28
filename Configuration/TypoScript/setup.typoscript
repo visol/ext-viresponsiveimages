@@ -1,5 +1,12 @@
 config {
 	responsiveImage.sizes = 16, 48, 96, 160, 320, 480, 640, 960, 1024, 1440, 1920, 2560, 3840, 5120
+	# Format of the <source> of a <picture>, e.g. avif. Empty renders a plain <img> in the format of the original.
+	responsiveImage.fileExtension =
+	# ImageMagick parameters for the images of the <source>, e.g. "-sharpen 1x2 -define heic:speed=8" for a faster AVIF
+	# encoder (the default speed takes about a second for 1600px). They replace TYPO3's default sharpening.
+	responsiveImage.additionalParameters =
+	# Width of the single fallback <img> of a <picture>, default 960
+	# responsiveImage.fallbackWidth = 960
 }
 
 page.includeJSFooterlibs {
